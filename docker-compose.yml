@@ -16,11 +16,13 @@ services:
     image: lfnovo/open_notebook:v1-latest
     ports:
       - "8502:8502"  # Web UI
-      - "5055:5055"  # REST API
+      - "8055:5055"  # Mapped to host port 8055 to avoid conflict with local-deep-research (which uses 5055)
     environment:
-      # REQUIRED: Change this to your own secret string
-      # This encrypts your API keys in the database
-      - OPEN_NOTEBOOK_ENCRYPTION_KEY=change-me-to-a-secret-string
+      # REQUIRED: set this in your local environment or .env file.
+      # This encrypts API keys in the database; never commit the real value.
+      - OPEN_NOTEBOOK_ENCRYPTION_KEY=${OPEN_NOTEBOOK_ENCRYPTION_KEY:?Set OPEN_NOTEBOOK_ENCRYPTION_KEY in .env}
+      # Tells the frontend client running in the browser to contact the API on host port 8055
+      - API_URL=http://localhost:8055
 
       # Database connection (default values - no need to change)
       - SURREAL_URL=ws://surrealdb:8000/rpc
@@ -30,6 +32,10 @@ services:
       - SURREAL_DATABASE=open_notebook
     volumes:
       - ./notebook_data:/app/data
+      - ./open_notebook:/app/open_notebook
+      - ./api:/app/api
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       - surrealdb
     restart: always

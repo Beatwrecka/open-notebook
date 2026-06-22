@@ -522,7 +522,11 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
         if not api_key and provider != "ollama":
             return []
         return [
-            {"name": m, "provider": provider}
+            {
+                "name": m,
+                "provider": provider,
+                "model_type": classify_model_type(m, provider),
+            }
             for m in STATIC_MODELS[provider]
         ]
 
@@ -574,7 +578,11 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
                 response.raise_for_status()
                 data = response.json()
                 return [
-                    {"name": m.get("id", ""), "provider": "openai_compatible"}
+                    {
+                        "name": m.get("id", ""),
+                        "provider": "openai_compatible",
+                        "model_type": classify_model_type(m.get("id", ""), "openai"),
+                    }
                     for m in data.get("data", [])
                     if m.get("id")
                 ]
@@ -595,7 +603,11 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
                 response.raise_for_status()
                 data = response.json()
                 return [
-                    {"name": m.get("id", ""), "provider": "azure"}
+                    {
+                        "name": m.get("id", ""),
+                        "provider": "azure",
+                        "model_type": classify_model_type(m.get("id", ""), "openai"),
+                    }
                     for m in data.get("data", [])
                     if m.get("id")
                 ]
@@ -613,7 +625,14 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
             "gemini-1.5-flash",
             "text-embedding-005",
         ]
-        return [{"name": m, "provider": "vertex"} for m in VERTEX_MODELS]
+        return [
+            {
+                "name": m,
+                "provider": "vertex",
+                "model_type": "embedding" if "embedding" in m else "language",
+            }
+            for m in VERTEX_MODELS
+        ]
 
     if provider == "google":
         try:
@@ -626,15 +645,23 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
                 )
                 response.raise_for_status()
                 data = response.json()
-                return [
-                    {
-                        "name": model.get("name", "").replace("models/", ""),
-                        "provider": "google",
-                        "description": model.get("displayName"),
-                    }
-                    for model in data.get("models", [])
-                    if model.get("name")
-                ]
+                results = []
+                for model in data.get("models", []):
+                    model_name = model.get("name", "").replace("models/", "")
+                    if model_name:
+                        model_type = classify_model_type(model_name, "google")
+                        methods = model.get("supportedGenerationMethods", [])
+                        if "embedContent" in methods:
+                            model_type = "embedding"
+                        elif "generateContent" in methods:
+                            model_type = "language"
+                        results.append({
+                            "name": model_name,
+                            "provider": "google",
+                            "model_type": model_type,
+                            "description": model.get("displayName"),
+                        })
+                return results
         except Exception as e:
             logger.warning(f"Failed to discover Google models: {e}")
             return []
@@ -660,6 +687,7 @@ async def discover_with_config(provider: str, config: dict) -> List[dict]:
                 {
                     "name": m.get("id", ""),
                     "provider": provider,
+                    "model_type": classify_model_type(m.get("id", ""), provider),
                     "description": m.get("name"),
                 }
                 for m in data.get("data", [])
